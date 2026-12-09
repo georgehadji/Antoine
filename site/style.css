@@ -2,19 +2,15 @@
 :root {
   color-scheme: dark light;
   --bg: #141518;
-  --surface: #1c1e22;
   --line: #34373e;
   --text: #ece8e1;
   --muted: #a9a49b;
-  --accent: #ff6a2b;      /* fills: the button, the picked option */
-  --accent-ink: #ff6a2b;  /* accent used as text */
-  --link: #ff8a57;
-  --on-accent: #141518;   /* text on accent and green fills, in both themes */
-  --ok: #7fd18b;
+  --accent: #ff6a2b;      /* the action only: the download button and the picked format */
+  --accent-hover: #ff8a57;
+  --on-accent: #141518;   /* text on the accent, in both themes */
   --ok-ink: #7fd18b;
   --scan: rgba(255, 255, 255, 0.025);
   --glow: rgba(255, 106, 43, 0.13);
-  --term-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.6);
   --mono: "Cascadia Mono", "Cascadia Code", "SF Mono", ui-monospace, Menlo, Consolas, "DejaVu Sans Mono", monospace;
   --sans: system-ui, -apple-system, "Segoe UI Variable Text", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --s1: 0.5rem; --s2: 1rem; --s3: 1.5rem; --s4: 2rem; --s5: 3rem; --s6: 5rem;
@@ -25,16 +21,12 @@
 @media (prefers-color-scheme: light) {
   :root {
     --bg: #f4f4f2;
-    --surface: #ffffff;
     --line: #cfd1d6;
     --text: #16171a;
     --muted: #55585f;
-    --accent-ink: #b93c0b;
-    --link: #b93c0b;
     --ok-ink: #1d7a32;
     --scan: rgba(0, 0, 0, 0.03);
     --glow: rgba(255, 106, 43, 0.16);
-    --term-shadow: 0 24px 48px -24px rgba(20, 21, 24, 0.28);
   }
 }
 
@@ -57,10 +49,10 @@ body {
     radial-gradient(60rem 40rem at 85% -10%, var(--glow), transparent 70%);
   background-size: 100% 4px, auto;
 }
-/* Mono where the page speaks "terminal"; the system face for reading. */
-h1, h2, .prompt, .term, .btn, .tag, .meta, .feats dt { font-family: var(--mono); }
+/* Mono where the page speaks the product's language; the system face for reading. */
+h1, h2, .btn, .meta, .flow, .lead strong { font-family: var(--mono); }
 
-a { color: var(--link); text-underline-offset: 0.2em; }
+a { color: var(--text); text-decoration-thickness: 1px; text-underline-offset: 0.2em; }
 :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
 
 .sr-only {
@@ -85,34 +77,17 @@ a { color: var(--link); text-underline-offset: 0.2em; }
 /* hero */
 .hero {
   display: grid; gap: var(--s5);
-  align-items: center;
   padding-block: var(--s3) var(--s5);
 }
-.prompt { margin: 0 0 var(--s3); color: var(--muted); font-size: 1rem; white-space: nowrap; }
-.dollar { color: var(--accent-ink); }
-/* Typing: the text is revealed with clip-path and the cursor steps along with transform, so nothing re-lays out. */
-.typed {
-  display: inline-block; vertical-align: bottom; width: 18ch; overflow: hidden;
-  animation: type 1.6s steps(18) 0.3s both;
-}
-.cursor {
-  display: inline-block; vertical-align: bottom; width: 0.6em; height: 1.4em; background: var(--accent);
-  animation: cursor 1.6s steps(18) 0.3s both, blink 1s steps(1) 1.9s 4;
-}
-@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 0 0 0); } }
-@keyframes cursor { from { transform: translateX(-18ch); } to { transform: none; } }
-@keyframes blink { 50% { opacity: 0; } }
-
 h1 {
   margin: 0;
-  font-size: clamp(2.4rem, 6.4vw, 4.75rem);
-  line-height: 1.02;
-  letter-spacing: -0.045em;
+  font-size: clamp(2.1rem, 5vw, 3.75rem);
+  line-height: 1.05;
+  letter-spacing: -0.04em;
   font-weight: 800;
   text-wrap: balance;
 }
-h1 em { font-style: normal; color: var(--accent-ink); }
-.lede { max-width: 36rem; margin: var(--s3) 0 var(--s4); color: var(--muted); font-size: 1.125rem; }
+.lede { max-width: 34rem; margin: var(--s3) 0 var(--s4); color: var(--muted); font-size: 1.125rem; }
 
 .get { display: grid; gap: var(--s1); justify-items: stretch; }
 .get:focus-visible { outline: none; } /* the skip link's target; the button gets focus next */
@@ -129,42 +104,38 @@ h1 em { font-style: normal; color: var(--accent-ink); }
 .btn:active { transform: translate(4px, 4px); box-shadow: 2px 2px 0 var(--text); transition-duration: 0ms; }
 .btn:focus-visible { outline-offset: 5px; }
 .arrow { flex: none; }
-.meta { margin: var(--s2) 0 0; font-size: 0.875rem; color: var(--text); }
+.meta { margin: var(--s2) 0 0; font-size: 0.875rem; line-height: 1.6; }
 .note { margin: 0; font-size: 0.875rem; color: var(--muted); max-width: 34rem; }
 .note strong { color: var(--text); font-weight: 600; }
+.status { margin: var(--s1) 0 0; font-size: 0.875rem; color: var(--ok-ink); }
+.status:empty { margin: 0; }
 
-/* faux terminal */
-.term {
-  margin: 0; background: var(--surface); border: 1px solid var(--line);
-  box-shadow: var(--term-shadow);
-}
-.bar {
-  display: flex; align-items: center; gap: 6px; padding: 0.6rem 0.8rem;
-  border-bottom: 1px solid var(--line); font-size: 0.75rem; color: var(--muted);
-}
-.bar i { width: 10px; height: 10px; background: var(--line); }
-.bar span { margin-left: auto; }
-.steps { list-style: none; margin: 0; padding: var(--s3); display: grid; gap: var(--s2); font-size: 0.875rem; }
-.steps li { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; align-items: baseline; }
-.steps li { animation: rise 320ms var(--ease-out) both; }
-.steps li:nth-child(1) { animation-delay: 400ms; }
-.steps li:nth-child(2) { animation-delay: 480ms; }
-.steps li:nth-child(3) { animation-delay: 560ms; }
+/* The flow: a link becomes a file. The file name is the largest type on the page. */
+.flow { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); align-content: center; }
+.flow li { display: grid; gap: 0.35rem; animation: rise 320ms var(--ease-out) both; }
+.flow li:nth-child(1) { animation-delay: 300ms; }
+.flow li:nth-child(2) { animation-delay: 380ms; }
+.flow li:nth-child(3) { animation-delay: 460ms; }
 @keyframes rise { from { opacity: 0; transform: translateY(6px); } }
-.k { color: var(--accent-ink); min-width: 5ch; font-weight: 700; }
-.k::before { content: "› "; color: var(--muted); }
-.v { color: var(--text); overflow-wrap: anywhere; }
-.ok { color: var(--on-accent); background: var(--ok); padding: 0 0.4em; font-weight: 700; display: inline-block; }
-.ok.pop { animation: pop 200ms var(--ease-out); }
-@keyframes pop { from { transform: scale(0.85); opacity: 0; } }
+.step { font-size: 0.875rem; color: var(--muted); }
+.from {
+  font-size: clamp(1.125rem, 2.4vw, 1.75rem); color: var(--muted);
+  overflow-wrap: anywhere; letter-spacing: -0.02em;
+}
+.to {
+  justify-self: start;
+  font-size: clamp(3rem, 7vw, 5.5rem); font-weight: 800; line-height: 1; letter-spacing: -0.05em;
+}
+.to.pop { animation: pop 200ms var(--ease-out); }
+@keyframes pop { from { opacity: 0.2; transform: translateY(4px); } }
 
-/* the demo's format picker: native radios, styled as terminal options */
+/* the format picker: native radios, styled as plain options */
 .picks { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .picks label { position: relative; cursor: pointer; }
 .picks input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
 .picks span {
   display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 0.85rem;
-  border: 1px solid var(--muted); color: var(--muted);
+  border: 1px solid var(--muted); color: var(--muted); font-size: 0.9375rem;
   transition: color 120ms var(--ease-out), border-color 120ms var(--ease-out), background-color 120ms var(--ease-out);
 }
 .picks input:checked + span { color: var(--on-accent); background: var(--accent); border-color: var(--accent); font-weight: 700; }
@@ -173,39 +144,30 @@ h1 em { font-style: normal; color: var(--accent-ink); }
 
 /* Hover only where there is a real pointer, so it never sticks after a tap. */
 @media (hover: hover) {
-  a:hover { color: var(--text); }
-  .brand:hover { color: var(--accent-ink); }
-  .btn:hover { background: var(--link); transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--text); }
+  a:hover { text-decoration-thickness: 3px; }
+  .btn:hover { background: var(--accent-hover); transform: translate(-2px, -2px); box-shadow: 8px 8px 0 var(--text); }
   .btn:active { transform: translate(4px, 4px); box-shadow: 2px 2px 0 var(--text); }
   .picks label:hover input:not(:checked) + span { color: var(--text); border-color: var(--text); }
 }
-@media (hover: hover) and (prefers-color-scheme: light) {
-  .btn:hover { background: #ff8a57; }
-}
-
-.status { margin: var(--s1) 0 0; font-size: 0.875rem; color: var(--ok-ink); }
-.status:empty { margin: 0; }
 
 /* sections */
-h2 {
-  margin: 0 0 var(--s3); font-size: 0.875rem; font-weight: 700;
-  text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted);
-}
-h2::before { content: "// "; color: var(--accent-ink); }
+h2 { margin: 0 0 var(--s3); font-size: 1.25rem; font-weight: 700; letter-spacing: -0.02em; }
 section + section { border-top: 1px solid var(--line); padding-block: var(--s5); }
 
-.feats dl {
-  margin: 0; display: grid; gap: var(--s4) var(--s5);
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+/* The two reasons people come, large; the rest, a short list. */
+.lead { display: grid; gap: var(--s4); margin-bottom: var(--s4); }
+.lead p { margin: 0; max-width: 30rem; color: var(--muted); font-size: 1.0625rem; }
+.lead strong {
+  display: block; margin-bottom: 0.35rem; color: var(--text);
+  font-size: clamp(2rem, 5vw, 3.25rem); line-height: 1.05; letter-spacing: -0.045em; font-weight: 800;
 }
-.feats dt { font-weight: 700; font-size: 1.0625rem; margin-bottom: 0.25rem; }
-.feats dd { margin: 0; color: var(--muted); }
+.more {
+  list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s2) var(--s5);
+  color: var(--muted);
+}
+.more strong { color: var(--text); font-weight: 600; }
 
 .android p { margin: 0; max-width: 40rem; }
-.tag {
-  display: inline-block; margin-right: 0.6rem; padding: 0.1rem 0.5rem;
-  border: 1px solid var(--accent-ink); color: var(--accent-ink); font-size: 0.8125rem; font-weight: 700;
-}
 .android .btn { margin-top: var(--s3); }
 
 .foot {
@@ -220,8 +182,8 @@ section + section { border-top: 1px solid var(--line); padding-block: var(--s5);
   .btn { width: auto; padding-inline: 1.75rem; font-size: 1.125rem; }
 }
 @media (min-width: 52rem) {
-  .hero { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); padding-block: var(--s5) var(--s6); }
-  .term { transform: rotate(1.2deg); }
+  .hero { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; padding-block: var(--s5) var(--s6); }
+  .lead, .more { grid-template-columns: 1fr 1fr; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -230,5 +192,4 @@ section + section { border-top: 1px solid var(--line); padding-block: var(--s5);
 
 @media (forced-colors: active) {
   .btn { border: 2px solid ButtonText; }
-  .cursor { background: CanvasText; }
 }

@@ -43,12 +43,11 @@ async function updateAndroid() {
 
 // The demo's pick step: show the file a format would save.
 const savedName = document.getElementById("saved-name");
-const savedBadge = document.querySelector("#done-line .ok");
 document.querySelector(".picks").addEventListener("change", (event) => {
-  savedName.textContent = `Downloads\\video.${event.target.value}`;
-  savedBadge.classList.remove("pop");
-  void savedBadge.offsetWidth; // restart the animation
-  savedBadge.classList.add("pop");
+  savedName.textContent = `video.${event.target.value}`;
+  savedName.classList.remove("pop");
+  void savedName.offsetWidth; // restart the animation
+  savedName.classList.add("pop");
 });
 
 // Confirm the download started. The link itself downloads; this only adds feedback.
