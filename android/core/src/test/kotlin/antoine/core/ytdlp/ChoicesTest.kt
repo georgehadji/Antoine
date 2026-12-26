@@ -30,6 +30,7 @@ class ChoicesTest {
                 assertEquals(label.groupValues[2], formatBytes(got.approxBytes ?: 0.0), want.str("label"))
                 assertEquals(want.str("kind"), got.kind.name.lowercase())
                 assertEquals((want["args"] as JsonArray).map { (it as kotlinx.serialization.json.JsonPrimitive).content }, got.args)
+                assertEquals((want["template"] as kotlinx.serialization.json.JsonPrimitive?)?.content, got.template)
             }
         }
     }

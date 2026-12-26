@@ -61,13 +61,13 @@ def download(argv, cookies, listener, cancel):
         if d.get("status") != "downloading":
             return
         info = d.get("info_dict") or {}
-        emit(type="progress", downloaded=d.get("downloaded_bytes") or 0,
-             total=d.get("total_bytes") or d.get("total_bytes_estimate"), speed=d.get("speed"),
+        downloaded, total = PartsPP.whole(info, d.get("downloaded_bytes") or 0, d.get("total_bytes") or d.get("total_bytes_estimate"))
+        emit(type="progress", downloaded=downloaded, total=total, speed=d.get("speed"),
              item=info.get("playlist_autonumber"), items=info.get("n_entries"))
 
     def processing(d):
         stop()
-        if d.get("status") == "started" and d.get("postprocessor") != FilePP.NAME:
+        if d.get("status") == "started" and d.get("postprocessor") not in (FilePP.NAME, PartsPP.NAME):
             emit(type="processing", step=d.get("postprocessor"))
 
     size = 0
@@ -85,6 +85,7 @@ def download(argv, cookies, listener, cancel):
         _clipping.set(clipping)
         ydl.add_progress_hook(progress)
         ydl.add_postprocessor_hook(processing)
+        ydl.add_post_processor(PartsPP(), when="before_dl")
         # with --skip-download (subtitles) yt-dlp runs nothing after the move; the subtitles are there before the download
         ydl.add_post_processor(FilePP(emit), when="before_dl" if ydl.params.get("skip_download") else "after_move")
         stop()
@@ -139,6 +140,32 @@ class ClipPopen(Popen):
 
 
 external.Popen = ClipPopen
+
+
+class PartsPP(PostProcessor):
+    """Picture and sound come as two files, each with its own count from 0. This leaves both sizes in the info, which
+    yt-dlp hands to the progress hook with each file, so the two count as one download."""
+    NAME = "AntoineParts"
+
+    @classmethod
+    def pp_key(cls):
+        return cls.NAME
+
+    def run(self, info):
+        info[self.NAME] = {f["format_id"]: f.get("filesize") or f.get("filesize_approx")
+                           for f in info.get("requested_formats") or []}
+        return [], info
+
+    @classmethod
+    def whole(cls, info, downloaded, total):
+        """The file's count and size, as part of the whole download's. A size nobody knows leaves each file on its own."""
+        sizes = info.get(cls.NAME) or {}
+        if info.get("format_id") not in sizes or not total or not all(sizes.values()):
+            return downloaded, total
+        # the listed size can be an estimate; every file of the video shares this dict
+        sizes[info["format_id"]] = total
+        before = list(sizes).index(info["format_id"])
+        return sum(list(sizes.values())[:before]) + downloaded, sum(sizes.values())
 
 
 class FilePP(PostProcessor):

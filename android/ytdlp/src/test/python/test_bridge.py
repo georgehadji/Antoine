@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 from pathlib import Path
 
 import pytest
@@ -83,6 +84,7 @@ def server(tmp_path_factory):
     if shutil.which("ffmpeg"):
         subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x240:rate=25", "-t", "20", "-c:v", "mpeg4",
                         "-b:v", "600k", "-movflags", "+faststart", str(root / "video.mp4")], check=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine", "-t", "20", str(root / "sound.m4a")], check=True)
     handler = functools.partial(QuietHandler, directory=str(root))
     httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
     # yt-dlp's generic extractor reads an RSS feed as a playlist
@@ -155,6 +157,37 @@ def test_download_from_a_link_reports_progress_and_the_file(server, tmp_path):
     assert Path(files[0]["path"]).stat().st_size == SIZE
     progress = listener.of("progress")
     assert progress and progress[-1]["downloaded"] == SIZE and progress[-1]["total"] == SIZE
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="picture and sound are joined by ffmpeg")
+@pytest.mark.parametrize("sizes_known", [True, False])
+def test_picture_and_sound_count_as_one_download(server, tmp_path, sizes_known):
+    sizes = {}
+
+    def fmt(name, **codecs):
+        with urllib.request.urlopen(f"{server}/{name}") as r:
+            sizes[name] = int(r.headers["Content-Length"])
+        # a site's size can be wrong: the real one counts once it is known
+        size = {"filesize_approx": sizes[name] // 2} if sizes_known else {}
+        return {"format_id": name, "url": f"{server}/{name}", "ext": "mp4", **codecs, **size}
+
+    formats = [fmt("sound.m4a", vcodec="none", acodec="mp4a"), fmt("video.mp4", vcodec="mp4v", acodec="none", height=240)]
+    info_path = tmp_path / "info.json"
+    info_path.write_text(json.dumps({"id": "x", "title": "clip", "extractor": "generic", "extractor_key": "Generic",
+                                     "webpage_url": f"{server}/clip.mp4", "formats": formats}))
+    listener = Listener()
+    argv = ["--load-info-json", str(info_path), "-f", "bv*+ba", "--merge-output-format", "mp4", "--ffmpeg-location", shutil.which("ffmpeg")]
+    assert json.loads(bridge.download(argv + out(tmp_path), "", listener, Cancel())) == {}
+
+    progress = [(e["downloaded"], e["total"]) for e in listener.of("progress")]
+    if sizes_known:
+        assert progress == sorted(progress, key=lambda p: p[0]), "the count never goes back"
+        assert (sizes["video.mp4"],) * 2 not in progress, "the picture alone is not the whole download"
+        assert progress[-1] == (sum(sizes.values()),) * 2
+    else:
+        # nothing to add up: each file counts alone
+        assert (sizes["video.mp4"],) * 2 in progress and progress[-1] == (sizes["sound.m4a"],) * 2
+    assert listener.of("processing")[0]["step"] == "Merger", "counting the parts is no step to show"
 
 
 def test_a_picked_playlist_video_is_counted_among_the_picked_ones(server, tmp_path):

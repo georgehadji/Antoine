@@ -82,7 +82,11 @@ private const val MAX_VIDEO_CHOICES = 8
 /** What "best available" downloads: the highest quality, merged to mp4. Needs no probe. */
 val BEST_CHOICE = Choice(ChoiceKind.Video, listOf("-f", "bv*+ba/b", "--merge-output-format", "mp4"))
 
-val MP3_CHOICE = Choice(ChoiceKind.Audio, listOf("-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"))
+// for files that aren't videos: yt-dlp may still take one to make them, whose height would otherwise land in the name
+private const val NO_HEIGHT_TEMPLATE = "%(title).60s [%(id)s].%(ext)s"
+
+val MP3_CHOICE =
+    Choice(ChoiceKind.Audio, listOf("-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"), NO_HEIGHT_TEMPLATE)
 
 // a codec field says "none" (or says nothing) for a stream the format doesn't have
 private fun has(codec: String?) = !codec.isNullOrEmpty() && codec != "none"
@@ -96,18 +100,15 @@ private fun Double?.orNone(): Double? = this?.takeIf { it != 0.0 }
 fun buildChoices(info: VideoInfo): List<Choice> {
     val formats = info.formats.orEmpty()
 
-    val bestAudio = formats
-        .filter { has(it.acodec) && !has(it.vcodec) }
-        .sortedByDescending { it.abr ?: it.tbr ?: 0.0 }
-        .firstOrNull()
-    val audioSize = bestAudio?.let(::sizeOf)
+    // yt-dlp lists formats from worst to best, and "ba" and "bv*" take the last that fits: the sizes shown are theirs
+    val audioSize = formats.lastOrNull { has(it.acodec) && !has(it.vcodec) }?.let(::sizeOf)
 
     val videos = formats.filter { has(it.vcodec) && (it.height ?: 0.0) != 0.0 }
     val heights = videos.map { it.height!! }.distinct().sortedDescending()
 
     val choices = mutableListOf<Choice>()
     for (height in heights.take(MAX_VIDEO_CHOICES)) {
-        val best = videos.filter { it.height == height }.sortedByDescending(::scoreVideo).first()
+        val best = videos.last { it.height == height }
         val videoSize = sizeOf(best).orNone()
         // no video size: show none, rather than the audio's size as if it were the whole download
         val size = if (videoSize != null) videoSize + (if (has(best.acodec)) 0.0 else audioSize ?: 0.0) else 0.0
@@ -155,20 +156,10 @@ private fun subtitlesChoice(info: VideoInfo): Choice? {
             "--sub-format",
             "srt/vtt/best",
         ),
-        // yt-dlp still picks a video format, whose height would otherwise land in the name
-        template = "%(title).60s [%(id)s].%(ext)s",
+        template = NO_HEIGHT_TEMPLATE,
         track = name?.removeSuffix(" (Original)") ?: key.removeSuffix("-orig"),
         automatic = automatic,
     )
 }
 
 private val REGEX_SIGNS = Regex("""[.*+?^${'$'}{}()|\[\]\\]""")
-
-private fun scoreVideo(f: RawFormat): Double {
-    var score = f.tbr ?: 0.0
-    // the label needs a size; YouTube's HLS formats have none and a nominal bitrate far above the real one
-    if (sizeOf(f).orNone() != null) score += 20_000
-    if (f.ext == "mp4") score += 10_000
-    if (f.vcodec?.startsWith("avc") == true) score += 5_000
-    return score
-}

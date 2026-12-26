@@ -145,22 +145,27 @@ export const BEST_CHOICE: DownloadChoice = {
 const MP3_ARGS = ['-f', 'ba/b', '-x', '--audio-format', 'mp3', '--audio-quality', '0']
 
 /** What `--mp3` downloads. */
-export const MP3_CHOICE: DownloadChoice = {kind: 'audio', label: 'audio only · mp3', args: MP3_ARGS}
+export const MP3_CHOICE: DownloadChoice = {
+  kind: 'audio',
+  label: 'audio only · mp3',
+  args: MP3_ARGS,
+  // a site without separate sound gives a video, whose height would otherwise land in the name
+  template: '%(title).60s [%(id)s].%(ext)s',
+}
 
 export function buildChoices(info: VideoInfo): DownloadChoice[] {
   const formats = info.formats ?? []
   const choices: DownloadChoice[] = []
 
-  const audioOnly = formats.filter(f => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none'))
-  const bestAudio = [...audioOnly].sort((a, b) => (b.abr ?? b.tbr ?? 0) - (a.abr ?? a.tbr ?? 0))[0]
+  // yt-dlp lists formats from worst to best, and "ba" and "bv*" take the last that fits: the sizes shown are theirs
+  const bestAudio = formats.filter(f => f.acodec && f.acodec !== 'none' && (!f.vcodec || f.vcodec === 'none')).at(-1)
   const audioSize = bestAudio?.filesize ?? bestAudio?.filesize_approx
 
   const videos = formats.filter(f => f.vcodec && f.vcodec !== 'none' && f.height)
   const heights = [...new Set(videos.map(f => f.height as number))].sort((a, b) => b - a)
 
   for (const height of heights.slice(0, MAX_VIDEO_CHOICES)) {
-    const candidates = videos.filter(f => f.height === height)
-    const best = [...candidates].sort((a, b) => scoreVideo(b) - scoreVideo(a))[0]
+    const best = videos.filter(f => f.height === height).at(-1)!
     const muxed = best.acodec && best.acodec !== 'none'
     const videoSize = best.filesize ?? best.filesize_approx
     // no video size: show none, rather than the audio's size as if it were the whole download
@@ -184,15 +189,6 @@ export function buildChoices(info: VideoInfo): DownloadChoice[] {
   choices.push({...MP3_CHOICE, label: `audio only · mp3${audioSizeLabel}`})
 
   return choices
-}
-
-function scoreVideo(f: RawFormat): number {
-  let score = f.tbr ?? 0
-  // the label needs a size; YouTube's HLS formats have none and a nominal bitrate far above the real one
-  if (f.filesize ?? f.filesize_approx) score += 20_000
-  if (f.ext === 'mp4') score += 10_000
-  if (f.vcodec?.startsWith('avc')) score += 5_000
-  return score
 }
 
 export type DownloadProgress = {

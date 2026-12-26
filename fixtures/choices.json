@@ -12,9 +12,9 @@
         ]
       },
       "choices": [
-        {"kind": "video", "label": "1080p · mp4 · ~22 MB", "args": ["-f", "bv*[height=1080]+ba/b[height=1080]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4"]},
+        {"kind": "video", "label": "1080p · mp4 · ~32 MB","args": ["-f", "bv*[height=1080]+ba/b[height=1080]/bv*[height<=1080]+ba/b", "--merge-output-format", "mp4"]},
         {"kind": "video", "label": "360p · mp4 · ~5.0 MB", "args": ["-f", "bv*[height=360]+ba/b[height=360]/bv*[height<=360]+ba/b", "--merge-output-format", "mp4"]},
-        {"kind": "audio", "label": "audio only · mp3 · ~2.0 MB", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]}
+        {"kind": "audio", "label": "audio only · mp3 · ~2.0 MB", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"], "template": "%(title).60s [%(id)s].%(ext)s"}
       ]
     },
     {
@@ -22,7 +22,7 @@
       "info": {"title": "x", "formats": []},
       "choices": [
         {"kind": "video", "label": "best available · mp4", "args": ["-f", "bv*+ba/b", "--merge-output-format", "mp4"]},
-        {"kind": "audio", "label": "audio only · mp3", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]}
+        {"kind": "audio", "label": "audio only · mp3", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"], "template": "%(title).60s [%(id)s].%(ext)s"}
       ]
     },
     {
@@ -51,12 +51,30 @@
         {"kind": "video", "label": "540p · mp4", "args": ["-f", "bv*[height=540]+ba/b[height=540]/bv*[height<=540]+ba/b", "--merge-output-format", "mp4"]},
         {"kind": "video", "label": "480p · mp4", "args": ["-f", "bv*[height=480]+ba/b[height=480]/bv*[height<=480]+ba/b", "--merge-output-format", "mp4"]},
         {"kind": "video", "label": "360p · mp4", "args": ["-f", "bv*[height=360]+ba/b[height=360]/bv*[height<=360]+ba/b", "--merge-output-format", "mp4"]},
-        {"kind": "audio", "label": "audio only · mp3", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]}
+        {"kind": "audio", "label": "audio only · mp3", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"], "template": "%(title).60s [%(id)s].%(ext)s"}
       ]
     },
     {
-      "name": "a height is sized by a format that reports its size, never by the audio alone",
-      "note": "YouTube’s HLS formats report a bitrate but no size, and would outrank the https ones.",
+      "name": "the size is that of the formats yt-dlp takes: the last that fits, from worst to best",
+      "note": "Big Buck Bunny on YouTube, as the phone sees it: 360p was shown as 29 MB and saved as 46 MB.",
+      "info": {
+        "title": "x",
+        "formats": [
+          {"format_id": "140", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 129, "filesize": 10272000},
+          {"format_id": "258", "ext": "m4a", "vcodec": "none", "acodec": "mp4a.40.2", "abr": 388, "filesize": 30800000},
+          {"format_id": "18", "ext": "mp4", "vcodec": "avc1.42001E", "acodec": "mp4a.40.2", "height": 360, "tbr": 380, "filesize": 30100000},
+          {"format_id": "134", "ext": "mp4", "vcodec": "avc1.4D401E", "acodec": "none", "height": 360, "tbr": 250, "filesize": 19800000},
+          {"format_id": "396", "ext": "mp4", "vcodec": "av01.0.01M.08", "acodec": "none", "height": 360, "tbr": 194, "filesize": 15400000}
+        ]
+      },
+      "choices": [
+        {"kind": "video", "label": "360p · mp4 · ~44 MB", "args": ["-f", "bv*[height=360]+ba/b[height=360]/bv*[height<=360]+ba/b", "--merge-output-format", "mp4"]},
+        {"kind": "audio", "label": "audio only · mp3 · ~29 MB", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"], "template": "%(title).60s [%(id)s].%(ext)s"}
+      ]
+    },
+    {
+      "name": "a height whose format has no size shows none, never the audio's alone",
+      "note": "YouTube’s HLS formats report no size; yt-dlp ranks them below the same format over https.",
       "info": {
         "title": "x",
         "formats": [
@@ -69,7 +87,7 @@
       "choices": [
         {"kind": "video", "label": "240p · mp4 · ~21 MB", "args": ["-f", "bv*[height=240]+ba/b[height=240]/bv*[height<=240]+ba/b", "--merge-output-format", "mp4"]},
         {"kind": "video", "label": "144p · mp4", "args": ["-f", "bv*[height=144]+ba/b[height=144]/bv*[height<=144]+ba/b", "--merge-output-format", "mp4"]},
-        {"kind": "audio", "label": "audio only · mp3 · ~14 MB", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"]}
+        {"kind": "audio", "label": "audio only · mp3 · ~14 MB", "args": ["-f", "ba/b", "-x", "--audio-format", "mp3", "--audio-quality", "0"], "template": "%(title).60s [%(id)s].%(ext)s"}
       ]
     }
   ]
