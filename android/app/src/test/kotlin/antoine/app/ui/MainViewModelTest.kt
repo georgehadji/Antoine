@@ -202,15 +202,47 @@ class MainViewModelTest {
     fun `a cancel offers Undo until it is over or used`() {
         val model = model()
         val id = picked(model)
-        model.cancel(id)
+        model.undoable.cancel(id)
         assertEquals(JobState.Cancelled, jobs.get(id)?.state)
-        assertEquals(id, model.undo.value)
-        model.endUndo("another", takeBack = false)
-        assertEquals(id, model.undo.value)
-        model.endUndo(id, takeBack = false)
-        assertNull(model.undo.value)
-        model.cancel(id)
-        assertNull(model.undo.value, "nothing was left to cancel")
+        assertEquals(Undo.Cancelled(id), model.undoable.offer.value)
+        model.undoable.end(Undo.Cancelled("another"), takeBack = false)
+        assertEquals(Undo.Cancelled(id), model.undoable.offer.value)
+        model.undoable.end(Undo.Cancelled(id), takeBack = false)
+        assertNull(model.undoable.offer.value)
+        model.undoable.cancel(id)
+        assertNull(model.undoable.offer.value, "nothing was left to cancel")
+    }
+
+    @Test
+    fun `ended downloads leave the list, and Undo brings them back`() {
+        val model = model()
+        val id = picked(model)
+        model.undoable.remove(setOf(id))
+        assertNull(model.undoable.offer.value, "it has not ended")
+        jobs.cancel(id)
+        model.undoable.removeFinished()
+        assertNull(jobs.get(id))
+        model.undoable.end(model.undoable.offer.value!!, takeBack = true)
+        assertEquals(JobState.Cancelled, jobs.get(id)?.state)
+        assertNull(model.undoable.offer.value)
+        assertEquals(1, starts, "nothing runs again")
+    }
+
+    @Test
+    fun `an earlier playlist's files show, and the download on screen goes on`() {
+        val model = model()
+        val files = listOf(SavedFile("content://a"), SavedFile("content://b"))
+        val earlier = picked(model)
+        jobs.start(earlier)
+        jobs.finish(earlier, JobState.Done(files, Failure.Tool("gone")))
+        val now = picked(model)
+        jobs.start(now)
+        model.show(earlier)
+        assertEquals(Phase.Done(files, Failure.Tool("gone")), model.flow.value.phase)
+        assertTrue(jobs.get(now)?.state is JobState.Running)
+        // its end is no longer this screen's
+        jobs.finish(now, JobState.Done(listOf(SavedFile("content://c"))))
+        assertEquals(Phase.Done(files, Failure.Tool("gone")), model.flow.value.phase)
     }
 
     @Test
@@ -254,7 +286,7 @@ class MainViewModelTest {
         val id = picked(model)
         jobs.cancel(id)
         assertEquals(link, model.flow.value.urlInput)
-        model.endUndo(id, takeBack = true)
+        model.undoable.end(Undo.Cancelled(id), takeBack = true)
         assertEquals(JobState.Queued, jobs.get(id)?.state)
         assertEquals("", model.flow.value.urlInput)
         assertEquals(2, starts)

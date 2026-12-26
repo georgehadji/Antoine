@@ -96,6 +96,7 @@ import antoine.app.Update
 import antoine.app.UpdateCheck
 import antoine.app.Waiting
 import antoine.app.isSubtitles
+import antoine.app.progressText
 import antoine.app.viewIntent
 import antoine.core.Failure
 import antoine.core.SavedFile
@@ -212,28 +213,33 @@ private fun MainPage(model: MainViewModel, graph: AppGraph, onSignIn: () -> Unit
     // second even with nothing running (§6 CPU). A StateFlow drops the values that come in during the pause.
     val sampled = remember(graph) { graph.jobs.jobs.transform { emit(it); delay(250.milliseconds) } }
     val list by sampled.collectAsStateWithLifecycle(remember(graph) { graph.jobs.jobs.value })
-    val undoable by model.undo.collectAsStateWithLifecycle()
+    val latest by model.undoable.offer.collectAsStateWithLifecycle()
     val notices = remember { SnackbarHostState() }
     val cancelled = stringResource(R.string.cancelled_notice)
+    val removed = stringResource(R.string.removed_notice)
     val undo = stringResource(R.string.undo)
-    // a newer cancel takes the place of the one on show
-    LaunchedEffect(undoable) {
-        val job = undoable ?: return@LaunchedEffect
-        // back from Settings much later, its files are gone
-        val age = System.currentTimeMillis() - (graph.jobs.get(job)?.since ?: 0)
-        val takeBack = age < JobRunner.UNDO_TIME.inWholeMilliseconds &&
-            notices.showSnackbar(cancelled, undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
-        model.endUndo(job, takeBack)
+    // a newer offer takes the place of the one on show
+    LaunchedEffect(latest) {
+        val offer = latest ?: return@LaunchedEffect
+        // back from Settings much later, a cancelled download's files are gone
+        val late = offer is Undo.Cancelled &&
+            System.currentTimeMillis() - (graph.jobs.get(offer.id)?.since ?: 0) >= JobRunner.UNDO_TIME.inWholeMilliseconds
+        val words = if (offer is Undo.Cancelled) cancelled else removed
+        val takeBack = !late && notices.showSnackbar(words, undo, duration = SnackbarDuration.Long) == SnackbarResult.ActionPerformed
+        model.undoable.end(offer, takeBack)
     }
     AskForNotifications(state.phase is Phase.Downloading, graph.settings)
     val jobActions = JobActions(
-        onCancel = model::cancel,
+        onCancel = model.undoable::cancel,
         onRetry = { graph.jobs.retry(it); graph.startWork(context) },
         onAllowMobileData = graph.jobs::allowMobileData,
+        onShow = model::show,
+        onRemove = { model.undoable.remove(setOf(it)) },
+        onClear = model.undoable::removeFinished,
     )
     val actions = Actions(
         model::onEvent, model::onInput, model::retry, model::allowMobileData, onSignIn, onSettings, jobActions,
-        onCancel = { id?.let(model::cancel) },
+        onCancel = { id?.let(model.undoable::cancel) },
         onLeave = model::leave,
     )
     BoxWithConstraints {
@@ -451,12 +457,11 @@ private fun DownloadingPane(state: FlowState, job: Job?, refused: Boolean, actio
     val running = job?.state as? JobState.Running
     state.info?.thumbnail?.let { Thumbnail(it) }
     Title(job?.title ?: shortLink(state.url), MaterialTheme.typography.headlineSmall)
-    if (running?.item != null && running.items != null) Quiet(stringResource(R.string.item_of, running.item, running.items))
     val done = running?.let(::fraction)
     if (done != null) Text(stringResource(R.string.percent, (done * 100).toInt()), style = MaterialTheme.typography.displaySmall)
     // waiting for its turn or for the phone's network isn't progress, so it has no bar
     if (running != null && running.waiting == null) Bar(done, Modifier.padding(vertical = 4.dp))
-    Quiet(if (running == null) stringResource(R.string.queued_state) else runningText(running))
+    Quiet(if (running == null) stringResource(R.string.queued_state) else progressText(LocalResources.current, running))
     if (running?.waiting == Waiting.Wifi) {
         Pill(stringResource(R.string.use_mobile_data), actions.onAllowMobileData, Modifier.fillMaxWidth(), Kind.Accent)
     }

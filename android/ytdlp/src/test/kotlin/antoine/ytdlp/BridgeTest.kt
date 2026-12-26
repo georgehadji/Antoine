@@ -2,6 +2,7 @@ package antoine.ytdlp
 
 import antoine.core.DownloadEvent
 import antoine.core.Failure
+import antoine.core.Step
 import antoine.core.flow.DownloadRequest
 import antoine.core.ytdlp.MP3_CHOICE
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -52,7 +53,10 @@ class BridgeTest {
             Bridged.Event(DownloadEvent.Progress(0, null, null)),
             parseEvent("""{"type":"progress","downloaded":0,"total":null,"speed":null,"item":null,"items":null}"""),
         )
-        assertEquals(Bridged.Event(DownloadEvent.Processing("Merger")), parseEvent("""{"type":"processing","step":"Merger"}"""))
+        val steps = mapOf("Merger" to Step.Joining, "ExtractAudio" to Step.MakingMp3, "MoveFiles" to Step.Finishing, "NewInYtDlp" to Step.Finishing)
+        for ((name, step) in steps) {
+            assertEquals(Bridged.Event(DownloadEvent.Processing(step)), parseEvent("""{"type":"processing","step":"$name"}"""))
+        }
         assertEquals(Bridged.Event(DownloadEvent.File("/out/a.mp4")), parseEvent("""{"type":"file","path":"/out/a.mp4"}"""))
         assertEquals(
             Bridged.Status("[youtube] x: Downloading webpage"),

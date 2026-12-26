@@ -108,12 +108,7 @@ class WorkService : Service() {
             val total = running.total
             val known = total != null && total > 0 && running.step == null && running.waiting == null
             builder.setProgress(100, if (known) (running.downloaded * 100 / total).toInt() else 0, !known)
-            when {
-                running.waiting == Waiting.Network -> builder.setContentText(getString(R.string.waiting_network))
-                running.waiting == Waiting.Wifi -> builder.setContentText(getString(R.string.waiting_wifi))
-                running.step != null -> builder.setContentText(getString(R.string.processing, running.step))
-                running.item != null && running.items != null -> builder.setContentText(getString(R.string.item_of, running.item, running.items))
-            }
+            builder.setContentText(progressText(resources, running))
             builder.addAction(action(R.string.cancel, EXTRA_CANCEL, job.id))
             if (running.waiting == Waiting.Wifi) builder.addAction(action(R.string.use_mobile_data, EXTRA_MOBILE_DATA, job.id))
         }

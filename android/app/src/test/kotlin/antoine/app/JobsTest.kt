@@ -7,6 +7,7 @@ import antoine.core.FileStore
 import antoine.core.MediaSource
 import antoine.core.Probe
 import antoine.core.SavedFile
+import antoine.core.Step
 import antoine.core.flow.DownloadRequest
 import antoine.core.ytdlp.BEST_CHOICE
 import antoine.core.ytdlp.ChoiceKind
@@ -124,8 +125,64 @@ class JobsTest {
         val jobs = repository()
         val job = jobs.submit(request, "a video")
         val source = FakeSource { flow { awaitCancellation() } }
-        JobRunner(jobs, source, FakeStore(), work, stallLimit = 50.milliseconds).run(job)
+        JobRunner(jobs, source, FakeStore(), work, stallLimit = 50.milliseconds, stallPauses = List(2) { 1.milliseconds }).run(job)
         assertEquals(JobState.Failed(Failure.Stalled(0)), jobs.get(job.id)?.state)
+        assertEquals(3, source.calls, "the first attempt, then one after each pause")
+    }
+
+    @Test
+    fun `a stalled download goes on by itself, as long as each attempt brings something`() = runBlocking {
+        val jobs = repository()
+        val job = jobs.submit(request, "a video")
+        val source = FakeSource { dir ->
+            flow {
+                val part = File(dir, "a.mp4.part")
+                part.appendText("more")
+                // one pause is allowed, and this takes five attempts
+                if (part.length() < 20) awaitCancellation()
+                emit(DownloadEvent.File(File(dir, "a.mp4").apply { writeText("video") }.path))
+            }
+        }
+        JobRunner(jobs, source, FakeStore(), work, stallLimit = 50.milliseconds, stallPauses = listOf(1.milliseconds)).run(job)
+        assertEquals(JobState.Done(listOf(SavedFile("saved:a.mp4"))), jobs.get(job.id)?.state)
+        assertEquals(5, source.calls)
+    }
+
+    @Test
+    fun `a silent download shows no speed, well before it counts as stalled`() = runBlocking {
+        val jobs = repository()
+        val job = jobs.submit(request, "a video")
+        val source = FakeSource { flow { emit(DownloadEvent.Progress(1, 10, 5.0)); awaitCancellation() } }
+        val running = launch { JobRunner(jobs, source, FakeStore(), work, stallLimit = 2.seconds).run(job) }
+        jobs.jobs.first { (it.single().state as? JobState.Running)?.bytesPerSecond == 5.0 }
+        val silent = jobs.jobs.first { (it.single().state as? JobState.Running)?.bytesPerSecond == null }
+        assertEquals(JobState.Running(downloaded = 1, total = 10), silent.single().state)
+        jobs.cancel(job.id)
+        running.join()
+    }
+
+    @Test
+    fun `a cancel during the pause after a stall ends the job`() = runBlocking {
+        val jobs = repository()
+        val job = jobs.submit(request, "a video")
+        val source = FakeSource { flow { awaitCancellation() } }
+        val runner = JobRunner(jobs, source, FakeStore(), work, stallLimit = 50.milliseconds, stallPauses = listOf(60.seconds))
+        val running = launch { runner.run(job) }
+        jobs.jobs.first { (it.single().state as? JobState.Running)?.waiting == Waiting.Stalled }
+        jobs.cancel(job.id)
+        withTimeout(5.seconds) { running.join() }
+        assertEquals(JobState.Cancelled, jobs.get(job.id)?.state)
+        assertEquals(1, source.calls)
+    }
+
+    @Test
+    fun `the site's own answer is not asked for again`() = runBlocking {
+        val jobs = repository()
+        val job = jobs.submit(request, "a video")
+        val source = FakeSource { flow { throw FailureException(Failure.BotCheck) } }
+        JobRunner(jobs, source, FakeStore(), work).run(job)
+        assertEquals(JobState.Failed(Failure.BotCheck), jobs.get(job.id)?.state)
+        assertEquals(1, source.calls)
     }
 
     @Test
@@ -156,8 +213,31 @@ class JobsTest {
         delay(600.milliseconds)
         assertTrue(part.exists())
 
+        // off the list, it needs them no more
         cancelled()
+        jobs.remove(setOf(job.id))
         withTimeout(5.seconds) { while (File(work, job.id).exists()) delay(20.milliseconds) }
+    }
+
+    @Test
+    fun `a job that Android's time limit ended keeps its files, even off the list`() = runBlocking {
+        val jobs = repository()
+        val job = jobs.submit(request, "a video")
+        val source = FakeSource { dir ->
+            flow {
+                File(dir, "a.mp4.part").writeText("half")
+                emit(DownloadEvent.Progress(1, null, null))
+                awaitCancellation()
+            }
+        }
+        val running = launch { JobRunner(jobs, source, FakeStore(), work, undoTime = 50.milliseconds).run(job) }
+        jobs.jobs.first { list -> (list.single().state as? JobState.Running)?.downloaded == 1L }
+        jobs.finish(job.id, JobState.Failed(Failure.TimeLimit))
+        running.join()
+        // Undo can bring it back, and Retry goes on from them; the sweep takes them otherwise
+        jobs.remove(setOf(job.id))
+        delay(300.milliseconds)
+        assertTrue(File(work, "${job.id}/a.mp4.part").exists())
     }
 
     @Test
@@ -198,12 +278,41 @@ class JobsTest {
     }
 
     @Test
+    fun `a job that beta 14 saved in the middle of a step is still there`() {
+        val jobs = repository()
+        val job = jobs.submit(request, "a video")
+        jobs.start(job.id)
+        val text = file.readText()
+        val old = text.replace(""""type":"running"""", """"type":"running","downloaded":5,"step":"Merger"""")
+        assertTrue(old != text)
+        file.writeText(old)
+        assertEquals(JobState.Failed(Failure.Interrupted), repository().get(job.id)?.state)
+    }
+
+    @Test
+    fun `only ended jobs leave the list, and they can come back`() {
+        val jobs = repository()
+        val running = jobs.submit(request, "running").also { jobs.start(it.id) }
+        val queued = jobs.submit(request, "queued")
+        val ended = jobs.submit(request, "ended").also { jobs.cancel(it.id) }
+        val removed = jobs.remove(setOf(running.id, queued.id, ended.id))
+        assertEquals(listOf(ended.id), removed.map { it.id })
+        assertEquals(setOf(running.id, queued.id), repository().jobs.value.map { it.id }.toSet())
+
+        jobs.restore(removed)
+        jobs.restore(removed)
+        assertEquals(1, jobs.jobs.value.count { it.id == ended.id }, "a job is never listed twice")
+        assertEquals(removed.single(), repository().get(ended.id))
+        assertEquals(queued.id, jobs.next()?.id)
+    }
+
+    @Test
     fun `a long postprocessor is not a stall`() = runBlocking {
         val jobs = repository()
         val job = jobs.submit(request, "a song")
         val source = FakeSource { dir ->
             flow {
-                emit(DownloadEvent.Processing("ExtractAudio"))
+                emit(DownloadEvent.Processing(Step.MakingMp3))
                 delay(300)
                 emit(DownloadEvent.File(File(dir, "a.mp3").apply { writeText("audio") }.path))
             }

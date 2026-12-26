@@ -206,6 +206,7 @@ fun FileCell(
     onOpen: () -> Unit,
     onShare: () -> Unit,
     first: Boolean = true,
+    more: @Composable () -> Unit = {},
     text: @Composable ColumnScope.() -> Unit,
 ) {
     val blue = MaterialTheme.colorScheme.primary
@@ -213,8 +214,11 @@ fun FileCell(
         Icon(icon, contentDescription = null, tint = blue, modifier = Modifier.iconSize(24))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp), content = text)
         // the picture, not its larger touch area, ends where the other rows end
-        IconButton(onShare, Modifier.offset(x = 12.dp)) {
-            Icon(Icons.Share, contentDescription = "${stringResource(R.string.share)}, $about", tint = blue, modifier = Modifier.iconSize(22))
+        Row(Modifier.offset(x = 12.dp)) {
+            IconButton(onShare) {
+                Icon(Icons.Share, contentDescription = "${stringResource(R.string.share)}, $about", tint = blue, modifier = Modifier.iconSize(22))
+            }
+            more()
         }
     }
 }

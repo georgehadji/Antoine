@@ -69,6 +69,9 @@ sealed interface Event {
 
     data class Failed(val run: Int, val failure: Failure) : Event
 
+    /** The files of an earlier download, from the list of downloads. */
+    data class Show(val files: List<SavedFile>, val warning: Failure? = null) : Event
+
     data object Back : Event
 }
 
@@ -117,6 +120,7 @@ fun reduce(state: FlowState, event: Event): Transition = when (event) {
         } else {
             Transition(state)
         }
+    is Event.Show -> show(state, event)
     Event.Back -> back(state)
 }
 
@@ -193,6 +197,12 @@ private fun finished(state: FlowState, event: Event.Finished): Transition {
     return Transition(
         state.copy(phase = Phase.Done(event.files, event.warning), history = remember(state.history, state.url)),
     )
+}
+
+private fun show(state: FlowState, event: Event.Show): Transition {
+    if (event.files.isEmpty()) return Transition(state)
+    val left = back(state)
+    return left.copy(state = left.state.copy(phase = Phase.Done(event.files, event.warning)))
 }
 
 private fun back(state: FlowState): Transition {

@@ -172,6 +172,19 @@ class FlowTest {
     }
 
     @Test
+    fun `an earlier download's files show from any phase, which ends as Back would end it`() {
+        val files = listOf(SavedFile("content://a"), SavedFile("content://b"))
+        val probing = reduce(FlowState(), Event.Submit(link)).state
+        val shown = reduce(probing, Event.Show(files, Failure.Tool("gone")))
+        assertEquals(Phase.Done(files, Failure.Tool("gone")), shown.state.phase)
+        assertEquals(listOf(Effect.Abort(probing.run)), shown.effects)
+        // the probe's late answer changes nothing
+        assertEquals(shown.state, reduce(shown.state, Event.Probed(probing.run, video)).state)
+        assertEquals(Phase.Input(), reduce(shown.state, Event.Back).state.phase)
+        assertEquals(Transition(probing), reduce(probing, Event.Show(emptyList())))
+    }
+
+    @Test
     fun `a failure after a pick belongs to the download, a failure of the probe no longer does`() {
         val log = picking()
         val probeRun = log.state.run

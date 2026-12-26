@@ -2,12 +2,14 @@ package antoine.app
 
 import antoine.core.Failure
 import antoine.core.SavedFile
+import antoine.core.Step
 import antoine.core.flow.DownloadRequest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -47,6 +49,9 @@ enum class Waiting {
 
     /** Only mobile data, and the setting (or its 100 MB question) holds the job back. */
     Wifi,
+
+    /** The site went silent; the job tries again in a moment. */
+    Stalled,
 }
 
 @Serializable
@@ -55,7 +60,7 @@ sealed interface JobState {
     @SerialName("queued")
     data object Queued : JobState
 
-    /** [step] is set once yt-dlp is past the download, by its postprocessor's name; [waiting] while it can't go on. */
+    /** [step] is set once yt-dlp is past the download; [waiting] while it can't go on. */
     @Serializable
     @SerialName("running")
     data class Running(
@@ -64,7 +69,8 @@ sealed interface JobState {
         val bytesPerSecond: Double? = null,
         val item: Int? = null,
         val items: Int? = null,
-        val step: String? = null,
+        // not saved: a job that was running comes back as interrupted, and betas up to 14 saved yt-dlp's own names here
+        @Transient val step: Step? = null,
         val waiting: Waiting? = null,
     ) : JobState
 
@@ -91,13 +97,18 @@ val JobState.finished get() = this is JobState.Done || this is JobState.Failed |
  * folder, so yt-dlp resumes from its `.part` file.
  */
 class JobRepository(
-    private val file: File,
+    file: File,
     private val now: () -> Long = System::currentTimeMillis,
     /** One thread, so the saves land in the order of the changes. */
     private val io: Executor = Executors.newSingleThreadExecutor(),
 ) {
     private val lock = Any()
-    private val state = MutableStateFlow(load())
+    private val disk = JobFile(file)
+    private val state = MutableStateFlow(
+        disk.load()
+            .filter { !it.state.finished || it.since >= now() - KEEP_FINISHED.inWholeMilliseconds }
+            .map { if (it.state is JobState.Running) it.copy(state = JobState.Failed(Failure.Interrupted)) else it },
+    )
     val jobs: StateFlow<List<Job>> = state.asStateFlow()
 
     /** Throws IllegalStateException when [MAX_JOBS] jobs are still to run. */
@@ -119,6 +130,18 @@ class JobRepository(
     /** The user's OK to use mobile data for this job. */
     fun allowMobileData(id: String) = synchronized(lock) {
         write(state.value.map { if (it.id == id) it.copy(allowMetered = true) else it })
+    }
+
+    /** Takes the ended jobs among [ids] off the list, and returns them for [restore]. The files they saved stay. */
+    fun remove(ids: Set<String>): List<Job> = synchronized(lock) {
+        val (gone, kept) = state.value.partition { it.id in ids && it.state.finished }
+        if (gone.isNotEmpty()) write(kept)
+        gone
+    }
+
+    /** Puts removed jobs back. The screens sort by time, so they show where they were. */
+    fun restore(removed: List<Job>) = synchronized(lock) {
+        write(removed.filter { get(it.id) == null } + state.value)
     }
 
     /** The oldest queued job. */
@@ -159,10 +182,18 @@ class JobRepository(
     // under the lock, so the saves are queued in the order of the changes
     private fun write(list: List<Job>) {
         state.value = list
-        io.execute { save(list) }
+        io.execute { disk.save(list) }
     }
 
-    private fun save(list: List<Job>) {
+    companion object {
+        const val MAX_JOBS = 50
+        val KEEP_FINISHED = 7.days
+    }
+}
+
+/** The jobs as JSON in [file]. */
+private class JobFile(private val file: File) {
+    fun save(list: List<Job>) {
         try {
             val tmp = File(file.path + ".tmp")
             file.parentFile?.mkdirs()
@@ -178,7 +209,7 @@ class JobRepository(
         }
     }
 
-    private fun load(): List<Job> {
+    fun load(): List<Job> {
         if (!file.exists()) return emptyList()
         val entries = runCatching { json.parseToJsonElement(file.readText()).jsonArray }.getOrElse {
             // not JSON at all: keep it for a bug report, and start an empty list so the app still opens
@@ -190,16 +221,10 @@ class JobRepository(
             return emptyList()
         }
         // an entry this version can't read (say, a type an update removed) costs only that entry
-        val saved = entries.mapNotNull { runCatching { json.decodeFromJsonElement(Job.serializer(), it) }.getOrNull() }
-        val oldest = now() - KEEP_FINISHED.inWholeMilliseconds
-        return saved
-            .filter { !it.state.finished || it.since >= oldest }
-            .map { if (it.state is JobState.Running) it.copy(state = JobState.Failed(Failure.Interrupted)) else it }
+        return entries.mapNotNull { runCatching { json.decodeFromJsonElement(Job.serializer(), it) }.getOrNull() }
     }
 
-    companion object {
-        const val MAX_JOBS = 50
-        val KEEP_FINISHED = 7.days
+    private companion object {
         private val json = Json { ignoreUnknownKeys = true }
         private val serializer = ListSerializer(Job.serializer())
     }

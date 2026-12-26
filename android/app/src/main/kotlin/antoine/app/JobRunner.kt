@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.nanoseconds
 import kotlin.time.Duration.Companion.seconds
 
 /**
@@ -48,6 +49,8 @@ class JobRunner(
     private val freeBytes: (File) -> Long = File::getUsableSpace,
     /** yt-dlp sends progress several times a second while it downloads; this long without an event is a stall. */
     private val stallLimit: Duration = 2.minutes,
+    /** How long to wait before each new attempt after a stall; past the last one, the job fails. */
+    private val stallPauses: List<Duration> = listOf(5.seconds, 20.seconds),
     private val connection: StateFlow<Connection> = MutableStateFlow(Connection.Unmetered),
     private val mobileData: StateFlow<MobileData> = MutableStateFlow(MobileData.Always),
     /** The signed-in cookies file's path, read at each attempt; null when signed out. */
@@ -88,11 +91,12 @@ class JobRunner(
             }
             // the job left Running: a cancel leaves no files, once Undo is over; a time limit keeps them for Retry
             val left = jobs.get(job.id)
-            cleanup.launch {
+            if (left?.state !is JobState.Failed) cleanup.launch {
                 delay(undoTime)
-                // cancelled again after an Undo, the job has a newer Undo running, and a cleanup of its own
+                // cancelled again after an Undo, the job has a newer Undo running, and a cleanup of its own;
+                // null once it is off the list
                 val now = jobs.get(job.id)
-                if (now?.state is JobState.Cancelled && now.since == left?.since) dir.deleteRecursively()
+                if (now == null || now.state is JobState.Cancelled && now.since == left?.since) dir.deleteRecursively()
             }
             return
         } catch (e: Exception) {
@@ -120,23 +124,56 @@ class JobRunner(
     }
 
     /**
-     * Downloads once the network allows it, and again from the `.part` file after a network loss: yt-dlp's own
-     * retries give up within seconds when there is no network at all.
+     * Downloads once the network allows it, and again from the `.part` file after a network loss (yt-dlp's own
+     * retries give up within seconds when there is no network at all) or a stall. Any other failure is the site's
+     * answer, and asking again would not change it.
      */
     private suspend fun attempts(job: Job, dir: File): Downloaded {
+        var stalls = 0
+        var most = 0L
         while (true) {
-            // the job shows why it waits; null once it can go
-            waiting(job.id).first { why -> jobs.progress(job.id) { it.copy(waiting = why) }; why == null }
+            // the job shows why it waits; null once it can go. Its speed was the last attempt's
+            waiting(job.id).first { why -> jobs.progress(job.id) { it.copy(waiting = why, bytesPerSecond = null) }; why == null }
             val lost = AtomicBoolean(false)
             try {
                 return download(job, dir, lost)
             } catch (ignored: OnlyMobileData) {
                 // wait for Wi-Fi, a change of setting, or the user's OK
             } catch (e: FailureException) {
-                if (!offline(e.failure, lost)) throw e
+                if (!offline(e.failure, lost)) {
+                    // an attempt that brought something starts the count again: a slow site isn't given up on.
+                    // shortcut: the folder shrinks when a playlist's video becomes an mp3, so its next stalls can count
+                    // in full; count yt-dlp's own bytes if playlists fail too early
+                    val size = size(dir)
+                    if (size > most) stalls = 0
+                    most = maxOf(most, size)
+                    val pause = if (e.failure is Failure.Stalled) stallPauses.getOrNull(stalls++) else null
+                    if (pause == null) throw e
+                    jobs.progress(job.id) { it.copy(waiting = Waiting.Stalled) }
+                    delay(pause)
+                }
             }
         }
     }
+
+    /** Ends the attempt when nothing came since [last] for [stallLimit]. */
+    private suspend fun watch(job: Job, last: AtomicLong) {
+        while (true) {
+            delay(stallLimit / 4)
+            val at = last.get()
+            if (at == 0L) continue
+            val silent = (System.nanoTime() - at).nanoseconds
+            when {
+                // no network is not a stall: the clock starts again when it comes back
+                connection.value == Connection.None -> last.compareAndSet(at, System.nanoTime())
+                silent > stallLimit -> throw FailureException(Failure.Stalled(stallLimit.inWholeSeconds.toInt()))
+                // the last speed, and the time left that comes from it, are no longer true
+                silent > stallLimit / 4 -> jobs.progress(job.id) { it.copy(bytesPerSecond = null) }
+            }
+        }
+    }
+
+    private fun size(dir: File) = dir.walk().filter { it.isFile }.sumOf { it.length() }
 
     /** Whether a download failed for want of a network, and not at the site. */
     private fun offline(failure: Failure, lost: AtomicBoolean) =
@@ -158,24 +195,13 @@ class JobRunner(
         // a merge briefly holds both parts and the result
         val need = job.request.choice.approxBytes
         // a resumed download already has part of that
-        val have = dir.walk().filter { it.isFile }.sumOf { it.length() }
-        if (need != null && freeBytes(dir) + have < 2 * need) throw FailureException(Failure.NoSpace)
+        if (need != null && freeBytes(dir) + size(dir) < 2 * need) throw FailureException(Failure.NoSpace)
 
         val files = mutableListOf<String>()
         var warning: Failure? = null
         // System.nanoTime() of the last event; 0 while a postprocessor runs
         val last = AtomicLong(System.nanoTime())
-        val watchdog = launch {
-            while (true) {
-                delay(stallLimit / 4)
-                val at = last.get()
-                // no network is not a stall: the clock starts again when it comes back
-                if (at != 0L && connection.value == Connection.None) last.compareAndSet(at, System.nanoTime())
-                else if (at != 0L && System.nanoTime() - at > stallLimit.inWholeNanoseconds) {
-                    throw FailureException(Failure.Stalled(stallLimit.inWholeSeconds.toInt()))
-                }
-            }
-        }
+        val watchdog = launch { watch(job, last) }
         val network = launch {
             waiting(job.id).collect { why ->
                 // Wi-Fi went and mobile data is not allowed: stop now, not after the whole file

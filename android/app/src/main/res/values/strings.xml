@@ -4,7 +4,9 @@
     <string name="channel_running">Downloads in progress</string>
     <string name="channel_done">Finished downloads</string>
     <string name="starting">Starting…</string>
-    <string name="processing">Processing (%1$s)</string>
+    <string name="step_joining">Joining picture and sound…</string>
+    <string name="step_mp3">Making the MP3…</string>
+    <string name="step_finishing">Finishing…</string>
     <string name="item_of">Video %1$d of %2$d</string>
     <plurals name="queued">
         <item quantity="one">%d more queued</item>
@@ -19,6 +21,7 @@
     <string name="no_app">No app on this phone can open this.</string>
     <string name="waiting_network">Waiting for a network</string>
     <string name="waiting_wifi">Waiting for Wi-Fi</string>
+    <string name="waiting_stalled">The download stalled. Trying again…</string>
     <string name="use_mobile_data">Use mobile data</string>
 
     <!-- the screens; the desktop's sentences are the source (plan §4) -->
@@ -50,7 +53,11 @@
     <string name="queued_state">Queued</string>
     <string name="percent">%1$d%%</string>
     <string name="downloaded_of">%1$s of %2$s</string>
-    <string name="downloaded">%1$s</string>
+    <!-- %1$s is a size: "2.1 MB/s" -->
+    <string name="speed">%1$s/s</string>
+    <string name="left_hours">%1$d h %2$d min left</string>
+    <string name="left_minutes">%1$d min left</string>
+    <string name="left_seconds">%1$d s left</string>
     <string name="start_refused">Android didn’t let the download start. It starts when you open Antoine again.</string>
     <string name="done_title">Saved</string>
     <string name="done_where">In %1$s.</string>
@@ -128,6 +135,10 @@
     <string name="cancelled">Cancelled</string>
     <string name="cancelled_notice">Download cancelled</string>
     <string name="undo">Undo</string>
+    <string name="remove">Remove</string>
+    <string name="removed_notice">Removed from the list. Saved files stay.</string>
+    <string name="clear_finished">Clear finished</string>
+    <string name="show_files">Show files</string>
     <plurals name="saved_files">
         <item quantity="one">Saved %1$d file in %2$s.</item>
         <item quantity="other">Saved %1$d files in %2$s.</item>

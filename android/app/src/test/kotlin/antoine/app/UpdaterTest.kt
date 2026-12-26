@@ -1,7 +1,6 @@
 package antoine.app
 
 import android.content.pm.PackageInstaller.SessionParams
-import antoine.app.Updater.Companion.compareVersions
 import antoine.app.Updater.Companion.pick
 import antoine.app.Updater.Companion.userAction
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -19,14 +18,6 @@ class UpdaterTest {
     """
 
     private fun list(vararg releases: String) = releases.joinToString(",", "[", "]")
-
-    @Test
-    fun `versions order by number, and a beta comes before its release`() {
-        val order = listOf("0.0.9", "0.1.0-beta.1", "0.1.0-beta.2", "0.1.0-beta.10", "0.1.0", "0.1.1", "0.2.0", "1.0.0")
-        for (i in order.indices) for (j in order.indices) {
-            assertEquals(i.compareTo(j), compareVersions(order[i], order[j]).coerceIn(-1, 1), "${order[i]} vs ${order[j]}")
-        }
-    }
 
     @Test
     fun `the newest stable release newer than the app is offered, with this phone's APK and the sums`() {

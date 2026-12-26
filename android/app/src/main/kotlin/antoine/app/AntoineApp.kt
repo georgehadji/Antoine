@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import antoine.core.format.isBeta
 import antoine.ytdlp.YtDlp
 import java.io.File
 import kotlin.concurrent.thread
@@ -47,7 +48,8 @@ class AppGraph(context: Context) {
     val infoDir = File(context.filesDir, "info")
     val jobs = JobRepository(File(context.filesDir, "jobs.json"))
     val ytdlp = YtDlp(context, infoDir)
-    val settings = Settings(context)
+    private val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
+    val settings = Settings(context, betasByDefault = isBeta(version))
     val connection = ConnectionMonitor(context).connection
     val cookies = Cookies(context)
     val diagnostics = Diagnostics(context) { ytdlp.version() }

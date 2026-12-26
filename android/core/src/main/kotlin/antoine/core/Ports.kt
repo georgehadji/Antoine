@@ -13,6 +13,9 @@ import kotlinx.coroutines.flow.Flow
 /** What a probe learned. The full yt-dlp info is saved at [infoJsonPath], for the download to load. */
 data class Probe(val info: VideoInfo, val infoJsonPath: String)
 
+/** What happens to a file between its download and its saving. */
+enum class Step { Joining, MakingMp3, Finishing }
+
 sealed interface DownloadEvent {
     /** [item] and [items] are set for a playlist: which video, numbered from 1, of how many. */
     data class Progress(
@@ -23,8 +26,8 @@ sealed interface DownloadEvent {
         val items: Int? = null,
     ) : DownloadEvent
 
-    /** yt-dlp started a step after the download, by its postprocessor's name ("Merger", "ExtractAudio"). */
-    data class Processing(val step: String) : DownloadEvent
+    /** The download is over, and its file goes through [step]. */
+    data class Processing(val step: Step) : DownloadEvent
 
     /** A finished file, after every step, still in the work folder. */
     data class File(val path: String) : DownloadEvent

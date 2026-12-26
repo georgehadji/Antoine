@@ -88,7 +88,7 @@ class ConnectionMonitor(context: Context) {
 enum class Theme { System, Light, Dark }
 
 /** The user's settings, kept in SharedPreferences. */
-class Settings(context: Context) {
+class Settings(context: Context, private val betasByDefault: Boolean) {
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
     private val mobile = MutableStateFlow(MobileData.entries.find { it.name == prefs.getString(MOBILE_DATA, null) } ?: MobileData.Ask)
     val mobileData: StateFlow<MobileData> = mobile.asStateFlow()
@@ -123,9 +123,9 @@ class Settings(context: Context) {
         get() = Theme.entries.find { it.name == prefs.getString(THEME, null) } ?: Theme.System
         set(value) = prefs.edit().putString(THEME, value.name).apply()
 
-    /** The updater offers betas only when this is on (docs/ANDROID-PLAN.md §7.5). */
+    /** The updater offers betas only when this is on (docs/ANDROID-PLAN.md §7.5): on a beta, until the user says no. */
     var betas: Boolean
-        get() = prefs.getBoolean(BETAS, false)
+        get() = prefs.getBoolean(BETAS, betasByDefault)
         set(value) = prefs.edit().putBoolean(BETAS, value).apply()
 
     /** The fair-use note shows once, at the first start. */

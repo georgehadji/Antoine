@@ -66,10 +66,11 @@ class MainViewModel(
     /** Android did not let the service start: the job waits until the app is opened again. */
     val startRefused: StateFlow<Boolean> = refused.asStateFlow()
 
-    private val undoable = MutableStateFlow<String?>(null)
-
-    /** The cancelled download the screen offers to take back. Kept here, so a rotation doesn't lose the offer. */
-    val undo: StateFlow<String?> = undoable.asStateFlow()
+    /** Kept here, so a rotation doesn't lose the offer. The link of a download that goes on again leaves the box. */
+    val undoable = UndoableJobs(jobs) { resumed ->
+        refused.value = !startWork()
+        if (state.value.urlInput == resumed.request.url) onInput("")
+    }
 
     private var probe: Job? = null
     private var follow: Job? = null
@@ -142,17 +143,11 @@ class MainViewModel(
         saved.remove<String>(JOB)
     }
 
-    /** Cancels a download, and offers to take that back. */
-    fun cancel(id: String) {
-        if (jobs.cancel(id)) undoable.value = id
-    }
-
-    /** The offer to take back a cancel is over. [takeBack]: the user took it, so the link leaves the box too. */
-    fun endUndo(id: String, takeBack: Boolean) {
-        undoable.compareAndSet(id, null)
-        if (!takeBack || !jobs.retry(id)) return
-        refused.value = !startWork()
-        if (state.value.urlInput == jobs.get(id)?.request?.url) onInput("")
+    /** The files of an ended download, as when it ended. A download on screen goes on as a job, as with [share]. */
+    fun show(id: String) {
+        val done = jobs.get(id)?.state as? JobState.Done ?: return
+        letGo()
+        onEvent(Event.Show(done.files, done.warning))
     }
 
     /** "Use mobile data" for the job on screen. */

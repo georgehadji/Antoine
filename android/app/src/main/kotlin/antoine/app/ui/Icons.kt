@@ -48,6 +48,7 @@ object Icons {
         "M0 0m15 18-6-6 6-6",
     )
     val Forward = icon("M0 0m9 18 6-6-6-6")
+    val Close = icon("M18 6L6 18 M6 6L18 18")
     val Share = icon("M12 2v13 M16 6l-4-4-4 4 M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8")
 
     private fun icon(path: String) = ImageVector.Builder(defaultWidth = 24.dp, defaultHeight = 24.dp, viewportWidth = 24f, viewportHeight = 24f)

@@ -514,7 +514,7 @@ class Whisper private constructor(private val ctx: Long) : AutoCloseable {
     - A job that was `Running` becomes `Failed(Interrupted)` with a Retry button. yt-dlp resumes from the `.part` file.
     - Queued jobs stay queued. They start when the user opens the app, because a foreground service can't start from the background.
   - `WorkService` returns `START_NOT_STICKY`, so Android never restarts it with no job to run.
-  - Finished and failed jobs older than 7 days are dropped from the file.
+  - Finished and failed jobs older than 7 days are dropped from the file. The user can take one, or all of them, off the list earlier. The saved files stay.
 - **Starting can fail.** `startForegroundService` can still throw `ForegroundServiceStartNotAllowedException`, for example when the app leaves the screen at that moment. The job then stays `Queued`, and the app says to open Antoine to continue.
 - **No network.** A `ConnectivityManager.NetworkCallback` tells the service when the network is gone. The job shows "waiting for network", and the stall watchdog pauses instead of failing the job.
 - **Mobile data.** A setting says what a download does on a metered network: ask when the choice is over 100 MB (the default), always allow, or Wi-Fi only.
@@ -524,9 +524,9 @@ class Whisper private constructor(private val ctx: Long) : AutoCloseable {
 **Built in step 5 (`android/app`).** What differs from the sketch above:
 - **Files.** `Jobs.kt` (`Job`, `JobState`, `JobRepository`), `JobRunner.kt`, `Saver.kt`, `WorkService.kt`, `AntoineApp.kt` (with `AppGraph`). A temporary `DebugActivity` submits links and lists the jobs until step 6.
 - **`JobRunner`** has no Android code, so JVM tests run it against fake ports (`JobsTest`). It runs one job: the space check, the download into `filesDir/work/<job id>`, then `FileStore.save` for each file. A done job deletes its folder; a cancelled one does 15 s later, once Undo is over; a failed one keeps it for Retry.
-- **Writers.** Besides `submit` and `cancel`, the list has `retry`, and the runner's own writes (`start`, `progress`, `saved`, `finish`). Progress ticks are not saved. Saves run on one background thread, in order: a temp file, synced, then a rename. A failed save (a full disk) keeps the list in memory, and the next change saves it again.
+- **Writers.** Besides `submit` and `cancel`, the list has `retry`, `remove` (ended jobs only) with `restore` for its Undo, and the runner's own writes (`start`, `progress`, `saved`, `finish`). Progress ticks are not saved. Saves run on one background thread, in order: a temp file, synced, then a rename. A failed save (a full disk) keeps the list in memory, and the next change saves it again.
 - **Cancel.** The runner watches its own job in the list. When the job leaves `Running` (the user cancelled it, or `onTimeout` failed it with `TimeLimit`), the runner stops yt-dlp. The notification's Cancel action and the screen both just call `cancel`. Once the files are being saved, a cancel no longer stops the job: it ends `Done`, because its files are in Downloads. If the service itself goes away mid-job, the job ends `Failed(Interrupted)`.
-- **Stall watchdog:** 2 minutes with no event from yt-dlp fails the job as `Stalled`. The `.part` file stays. It pauses while a postprocessor runs: an mp3 encode of a long recording sends nothing for minutes.
+- **Stall watchdog:** 2 minutes with no event from yt-dlp ends the attempt as `Stalled`. The `.part` file stays. The runner tries again after 5 s, then after 20 s, and then the job fails. An attempt that brought something starts that count again. It is the only failure besides a lost network that is tried again: any other one is the site's answer. The watchdog pauses while a postprocessor runs: an mp3 encode of a long recording sends nothing for minutes.
 - **Saving.** `Saver` copies; the runner deletes the work folder once every file is saved. Each saved file is recorded in the job at once (`saved`). A retried playlist reports its finished files again (they are still in the work folder), and the recorded ones are not saved twice. A download that ends with no file fails instead of showing "Saved". When some videos of a playlist fail, the others are saved and the job is `Done` with a `warning`, as on the desktop. If the network went away, the job waits for it instead.
 - **Space check:** `File.usableSpace`, which is what `StatFs` gives.
 - **Wake lock:** one per job, with a 6-hour timeout, the same as Android 15's budget for dataSync.
@@ -620,7 +620,9 @@ class Whisper private constructor(private val ctx: Long) : AutoCloseable {
 - Clips cut at keyframes on Android. Our ffmpeg has no video encoder, so `--force-keyframes-at-cuts` cannot run. `DownloadOptions.exactCuts` is false on Android, and the screen says a clip may start a few seconds early.
 - The clip fields ask for Android's time keyboard, because Compose's number keyboards often have no colon. A wrong time shows at its field, which scrolls into view.
 - Icons beside text take their size in sp (`Modifier.iconSize`), so they grow with it.
-- "Download another" and Back leave a running download, which goes on as a job. Cancel offers Undo for 10 s. The runner keeps a cancelled job's work folder for 15 s, so an undone download goes on from its `.part` file. The view model keeps the offer, so a rotation or a visit to Settings doesn't lose it.
+- "Download another" and Back leave a running download, which goes on as a job. Cancel offers Undo for 10 s. The runner keeps a cancelled job's work folder for 15 s, so an undone download goes on from its `.part` file. The view model keeps the offer (`UndoableJobs`), so a rotation or a visit to Settings doesn't lose it.
+- The Downloads list can be tidied: Remove on each ended card and Clear finished above them, both with Undo. A tap on a saved playlist shows its files on the Done screen (`Event.Show`).
+- `progressText` says how a running job is going, in the same words on its card, on its screen and in the notification: "12 MB of 80 MB · 2.1 MB/s · 3 min left", a step such as "Making the MP3…", or why it waits. A playlist shows no time left, because the sizes of its later videos are unknown. `Bridge.kt` turns yt-dlp's postprocessor names into our `Step`.
 - The app asks for notifications once, when the first download starts.
 - A playlist's quality comes before its videos: a long list would hide it.
 - `Slides` moves between screens. A deeper one slides in from the end, and Back takes it out under the finger. Android 16 and later send the back gesture's progress; older versions only play the slide.
@@ -907,7 +909,7 @@ Nothing is sent anywhere unless the user sends it.
   - If the spikes show 30 MB is out of reach, set the budget to the measured size plus 10%, and ask IzzyOnDroid for an exception.
 - **Channels:** beta, then stable.
   - A beta is a GitHub pre-release tagged `android-vX.Y.Z-beta.N`.
-  - The updater offers betas only to users who turn that on.
+  - The updater offers betas when Settings says so. The switch starts on in a beta and off in a stable version, until the user sets it. Up to beta 14 it always started off, so those installs hear of a new beta only once it is on.
   - Every stable release is a beta first, for at least 3 days.
 - **In-app updater:**
   - It reads the GitHub releases API at most once a day. After a failed check it tries again at the first start an hour or more later: GitHub allows 60 anonymous requests an hour from one address, and a mobile network shares one between many phones.

@@ -2,6 +2,7 @@ package antoine.ytdlp
 
 import antoine.core.DownloadEvent
 import antoine.core.Failure
+import antoine.core.Step
 import antoine.core.flow.DownloadRequest
 import antoine.core.ytdlp.DownloadOptions
 import antoine.core.ytdlp.VideoInfo
@@ -64,12 +65,19 @@ internal fun parseEvent(text: String): Bridged? {
                 items = o.number("items")?.toInt(),
             ),
         )
-        "processing" -> Bridged.Event(DownloadEvent.Processing(o.string("step").orEmpty()))
+        "processing" -> Bridged.Event(DownloadEvent.Processing(step(o.string("step"))))
         "file" -> o.string("path")?.let { Bridged.Event(DownloadEvent.File(it)) }
         "warning" -> Bridged.Event(DownloadEvent.Warning(o.string("text").orEmpty()))
         "status" -> Bridged.Status(o.string("text").orEmpty())
         else -> null
     }
+}
+
+/** yt-dlp's postprocessors in our words. One it doesn't know is no error: yt-dlp updates itself. */
+private fun step(postprocessor: String?) = when (postprocessor) {
+    "Merger" -> Step.Joining
+    "ExtractAudio" -> Step.MakingMp3
+    else -> Step.Finishing
 }
 
 internal sealed interface Outcome {

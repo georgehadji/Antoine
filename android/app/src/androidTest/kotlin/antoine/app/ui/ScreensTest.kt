@@ -25,6 +25,7 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
@@ -48,6 +49,7 @@ import antoine.app.UpdateCheck
 import antoine.app.Waiting
 import antoine.core.Failure
 import antoine.core.SavedFile
+import antoine.core.Step
 import antoine.core.clip.Clip
 import antoine.core.flow.DownloadRequest
 import antoine.core.flow.Event
@@ -139,6 +141,49 @@ class ScreensTest {
         rule.setContent { AntoineTheme { JobCard(Job("a", request, "One", JobState.Done(listOf(gone)), since = 1), JobActions()) } }
         rule.onNodeWithText("One").performClick().assertIsDisplayed()
         rule.onNodeWithContentDescription("Share, One").performClick()
+    }
+
+    @Test
+    fun endedDownloadsLeaveTheListAndAPlaylistShowsItsFiles() {
+        val request = DownloadRequest("https://a", video, null, playlist = false, items = null, clip = null)
+        val files = listOf(SavedFile("content://a/1"), SavedFile("content://a/2"))
+        val jobs = listOf(
+            Job("run", request, "Running one", JobState.Running(downloaded = 1), since = 4),
+            Job("list", request, "Playlist one", JobState.Done(files), since = 3),
+            Job("one", request, "Saved one", JobState.Done(files.take(1)), since = 2),
+            Job("bad", request, "Failed one", JobState.Failed(Failure.Network("x")), since = 1),
+        )
+        val sent = mutableListOf<String>()
+        val actions = JobActions(onRemove = { sent += "remove $it" }, onClear = { sent += "clear" }, onShow = { sent += "show $it" })
+        rule.setContent { AntoineTheme { JobsPane(jobs, actions) } }
+        rule.onNodeWithContentDescription("Remove, Running one").assertDoesNotExist()
+        for (title in listOf("Playlist one", "Saved one", "Failed one")) {
+            rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Remove, $title"))
+            rule.onNodeWithContentDescription("Remove, $title").performClick()
+        }
+        rule.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Clear finished"))
+        rule.onNodeWithText("Clear finished").performClick()
+        rule.onNodeWithText("Playlist one").performClick()
+        assertEquals(listOf("remove list", "remove one", "remove bad", "clear", "show list"), sent)
+    }
+
+    @Test
+    fun aRunningDownloadSaysItsStepSpeedAndTimeInPlainWords() {
+        var state by mutableStateOf(JobState.Running(downloaded = 20L shl 20, total = 80L shl 20, bytesPerSecond = 2.0 * (1 shl 20)))
+        val request = DownloadRequest("https://a", video, null, playlist = false, items = null, clip = null)
+        rule.setContent { AntoineTheme { JobCard(Job("a", request, "One", state, since = 1), JobActions()) } }
+        rule.onNodeWithText("20 MB of 80 MB · 2.0 MB/s · 30 s left").assertExists()
+        // the time left of one video isn't the playlist's
+        state = state.copy(item = 3, items = 12)
+        rule.onNodeWithText("Video 3 of 12 · 20 MB of 80 MB · 2.0 MB/s").assertExists()
+        for ((step, words) in listOf(Step.Joining to "Joining picture and sound…", Step.MakingMp3 to "Making the MP3…", Step.Finishing to "Finishing…")) {
+            state = JobState.Running(step = step)
+            rule.onNodeWithText(words).assertExists()
+        }
+        state = JobState.Running(waiting = Waiting.Stalled)
+        rule.onNodeWithText("The download stalled. Trying again…").assertExists()
+        // a screen reader must not read every tick (§7.3)
+        rule.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertDoesNotExist()
     }
 
     @Test
